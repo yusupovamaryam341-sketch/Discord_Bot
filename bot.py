@@ -10,7 +10,9 @@ import discord
 from discord.ext import commands, tasks
 
 # ================= НАСТРОЙКИ =================
-BOT_TOKEN = "MTU4MTYyNTgyMDE0MzY4OTkwMw.GK66x-.n1YbkX4L0plHTOZx4AD4Zfj8FB-DP-erIVcIDg"
+# Берёт токен из переменной окружения (например, BOT_TOKEN в GitHub Secrets),
+# а при локальном запуске без переменной использует строку ниже
+BOT_TOKEN = os.getenv("BOT_TOKEN") or "ВСТАВЬ_АКТУАЛЬНЫЙ_ТОКЕН_БОТА"
 
 # Опционально: полный URL вебхука (https://discord.com/api/webhooks/...) для отправки логов выдачи ключей
 WEBHOOK_URL: Optional[str] = None
@@ -326,7 +328,7 @@ async def safe_delete_message(message: discord.Message, delay: float = 0.0) -> N
         pass
 
 
-def get_delete_after(channel: discord.abc.MessageableChannel) -> Optional[float]:
+def get_delete_after(channel: discord.abc.Messageable) -> Optional[float]:
     if getattr(channel, "id", None) == DELETE_CHANNEL_ID:
         return float(AUTO_DELETE_SECONDS)
     return None
@@ -435,5 +437,5 @@ async def claim_cmd(ctx: commands.Context) -> None:
 
 if __name__ == "__main__":
     if not BOT_TOKEN or BOT_TOKEN == "ВСТАВЬ_АКТУАЛЬНЫЙ_ТОКЕН_БОТА":
-        raise RuntimeError("Укажите актуальный токен бота в переменной BOT_TOKEN перед запуском.")
+        raise RuntimeError("Укажите актуальный токен бота в BOT_TOKEN или в переменной окружения.")
     bot.run(BOT_TOKEN)

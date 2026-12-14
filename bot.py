@@ -10,9 +10,8 @@ import discord
 from discord.ext import commands, tasks
 
 # ================= НАСТРОЙКИ =================
-# Берёт токен из переменной окружения (например, BOT_TOKEN в GitHub Secrets),
-# а при локальном запуске без переменной использует строку ниже
-BOT_TOKEN = os.getenv("MTU4MTYyNTgyMDE0MzY4OTkwMw.GrNpe6._djBMdXwQVBP1Sb_j7xy8EXslj2pr7wTu3s0oc") or "ВСТАВЬ_АКТУАЛЬНЫЙ_ТОКЕН_БОТА"
+# Берёт токен из переменной окружения BOT_TOKEN (задаётся в systemd / окружении)
+BOT_TOKEN = os.getenv("BOT_TOKEN") or "MTU4MTYyNTgyMDE0MzY4OTkwMw.GhWJwq.HEJKXdR-rvyB_lwA1IJQfZ6xjCFVmDjtctxZ5M"
 
 # Опционально: полный URL вебхука (https://discord.com/api/webhooks/...) для отправки логов выдачи ключей
 WEBHOOK_URL: Optional[str] = None
@@ -436,6 +435,6 @@ async def claim_cmd(ctx: commands.Context) -> None:
 
 
 if __name__ == "__main__":
-    if not BOT_TOKEN or BOT_TOKEN == "ВСТАВЬ_АКТУАЛЬНЫЙ_ТОКЕН_БОТА":
-        raise RuntimeError("Укажите актуальный токен бота в BOT_TOKEN или в переменной окружения.")
+    if not BOT_TOKEN:
+        raise RuntimeError("Не задана переменная окружения BOT_TOKEN.")
     bot.run(BOT_TOKEN)

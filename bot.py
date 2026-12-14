@@ -10,18 +10,23 @@ import discord
 from discord.ext import commands, tasks
 
 # ================= НАСТРОЙКИ =================
-BOT_TOKEN = "MTU4MTYyNTgyMDE0MzY4OTkwMw.GIz5VX.eEmBr6mf3XaVf8XTHhNlHIWNlxf0MKPgNoO9gs"
+# Берёт токен из переменной окружения (например, BOT_TOKEN в GitHub Secrets),
+# а при локальном запуске без переменной использует строку ниже
+BOT_TOKEN = os.getenv("MTU4MTYyNTgyMDE0MzY4OTkwMw.GBjrPj.QX2X6mRnuJcvWtD_3hKkoS8k4nkb3YMSmJEeEo") or "ВСТАВЬ_АКТУАЛЬНЫЙ_ТОКЕН_БОТА"
 
+# Опционально: полный URL вебхука (https://discord.com/api/webhooks/...) для отправки логов выдачи ключей
 WEBHOOK_URL: Optional[str] = None
 
-COMMAND_CHANNEL_ID: Optional[int] = None
+# Автоудаление сообщений срабатывает ТОЛЬКО в этом канале
+DELETE_CHANNEL_ID: int = 1581614336907018341
 AUTO_DELETE_SECONDS = 10
 
+# Начисление ЗА 1 МИНУТУ пребывания в войсе
 RATES_PER_MINUTE = {
-    "muted": 0.0,
-    "deafened": 0.5,
-    "mic_on": 1.0,
-    "stream_mic_on": 1.25,
+    "muted": 0.0,           # Полный мут — 0 поинтов
+    "deafened": 0.5,        # Выключенный микрофон — 0.5 поинта
+    "mic_on": 1.0,          # Включённый микрофон — 1 поинт
+    "stream_mic_on": 1.25,  # Включённый стрим + микрофон — 1.25 поинта
 }
 
 KEY_COST = 150.0
@@ -31,55 +36,14 @@ KEY_TYPE_LABEL = "3 часа"
 
 ALLOWED_PREFIX_COMMANDS = {"points", "claim"}
 
-
-# ================= ПУТИ =================
-def get_app_dir() -> str:
-    """Папка, рядом с которой лежат keys.txt и state.json.
-    Для exe (PyInstaller) — папка с exe. Для .py — папка со скриптом."""
-    if getattr(sys, "frozen", False):
-        return os.path.dirname(sys.executable)
-    return os.path.dirname(os.path.abspath(__file__))
-
-
-APP_DIR = get_app_dir()
-STATE_FILE = os.path.join(APP_DIR, "state.json")
-KEYS_TXT_FILE = os.path.join(APP_DIR, "keys.txt")
-# ========================================
+BASE_DIR = os.path.dirname(
+    os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__)
+)
+STATE_FILE = os.path.join(BASE_DIR, "state.json")
+KEYS_TXT_FILE = os.path.join(BASE_DIR, "keys.txt")  # Опционально: по одному ключу на строку
+# =============================================
 
 USERS_DATA: dict[int, dict] = {}
-
-
-# ================= ДИАГНОСТИКА =================
-def diagnose_keys_file() -> None:
-    print("=" * 60)
-    print(f"[DIAG] APP_DIR         = {APP_DIR}")
-    print(f"[DIAG] cwd             = {os.getcwd()}")
-    print(f"[DIAG] KEYS_TXT_FILE   = {KEYS_TXT_FILE!r}")
-    print(f"[DIAG] file exists     = {os.path.exists(KEYS_TXT_FILE)}")
-
-    if os.path.isdir(APP_DIR):
-        try:
-            names = os.listdir(APP_DIR)
-            print(f"[DIAG] files in APP_DIR ({len(names)}):")
-            for n in names:
-                print(f"        {n!r}")
-        except Exception as e:
-            print(f"[DIAG] listdir error: {e}")
-
-    if os.path.exists(KEYS_TXT_FILE):
-        try:
-            print(f"[DIAG] file size       = {os.path.getsize(KEYS_TXT_FILE)} bytes")
-            with open(KEYS_TXT_FILE, "rb") as f:
-                print(f"[DIAG] first 64 bytes  = {f.read(64)!r}")
-        except Exception as e:
-            print(f"[DIAG] read error: {e}")
-
-    lines = _read_keys_lines(KEYS_TXT_FILE)
-    print(f"[DIAG] non-empty lines = {len(lines)}")
-    if lines:
-        print(f"[DIAG] first keys      = {lines[:3]}")
-    print("=" * 60)
-# ===============================================
 
 
 def today_str() -> str:
@@ -134,44 +98,24 @@ def add_points(user_id: int, delta: float) -> float:
     return info["points"]
 
 
-def _read_keys_lines(path: str) -> list[str]:
-    """Читает keys.txt с автоопределением кодировки."""
-    if not os.path.exists(path):
-        return []
-    for enc in ("utf-8-sig", "utf-8", "utf-16", "cp1251"):
-        try:
-            with open(path, "r", encoding=enc) as f:
-                content = f.read()
-            if "\x00" in content:
-                continue
-            return [line.strip() for line in content.splitlines() if line.strip()]
-        except (UnicodeDecodeError, UnicodeError):
-            continue
-        except Exception as exc:
-            print(f"[KEY] Ошибка чтения {path} ({enc}): {exc}")
-            return []
-    print(f"[KEY] Не удалось декодировать {path} ни в одной кодировке")
-    return []
-
-
 def pop_single_key() -> str:
-    """Берёт 1 ключ из keys.txt, иначе генерирует уникальный."""
-    lines = _read_keys_lines(KEYS_TXT_FILE)
-    print(f"[KEY] Файл: {KEYS_TXT_FILE} | строк: {len(lines)}")
-
-    if lines:
-        single_key = lines[0]
-        remaining = lines[1:]
+    """Берёт ровно 1 ключ из keys.txt (если там есть строки), иначе генерирует 1 уникальный ключ."""
+    if os.path.exists(KEYS_TXT_FILE):
         try:
-            with open(KEYS_TXT_FILE, "w", encoding="utf-8") as f:
-                f.write(("\n".join(remaining) + "\n") if remaining else "")
-            print(f"[KEY] ✅ Из файла: {single_key} | осталось: {len(remaining)}")
-            return single_key
+            with open(KEYS_TXT_FILE, "r", encoding="utf-8") as f:
+                lines = [line.strip() for line in f.readlines() if line.strip()]
+            if lines:
+                single_key = lines[0]
+                remaining = lines[1:]
+                with open(KEYS_TXT_FILE, "w", encoding="utf-8") as f:
+                    if remaining:
+                        f.write("\n".join(remaining) + "\n")
+                    else:
+                        f.write("")
+                return single_key
         except Exception as exc:
-            print(f"[KEY] ❌ Ошибка перезаписи: {exc} — ключ всё равно выдан")
-            return single_key
+            print(f"[WARN] Ошибка чтения {KEYS_TXT_FILE}: {exc}")
 
-    print("[KEY] 🎲 Файл пуст/не найден — генерирую случайный ключ")
     stamp = datetime.datetime.now().strftime("%H%M%S")
     rand_part = os.urandom(3).hex().upper()
     return f"KEY-{KEY_DURATION_HOURS}H-{stamp}-{rand_part}"
@@ -265,9 +209,21 @@ def build_points_embed(user: discord.abc.User) -> discord.Embed:
     )
     embed.set_thumbnail(url=user.display_avatar.url)
 
-    embed.add_field(name="💰 Баланс", value=f"```yaml\n{points:.2f} PTS\n```", inline=True)
-    embed.add_field(name="🔑 Сегодня", value=f"```fix\n{keys_today} / {DAILY_KEY_LIMIT}\n```", inline=True)
-    embed.add_field(name="📦 Доступно", value=f"```css\n[{can_buy} шт.]\n```", inline=True)
+    embed.add_field(
+        name="💰 Баланс",
+        value=f"```yaml\n{points:.2f} PTS\n```",
+        inline=True,
+    )
+    embed.add_field(
+        name="🔑 Сегодня",
+        value=f"```fix\n{keys_today} / {DAILY_KEY_LIMIT}\n```",
+        inline=True,
+    )
+    embed.add_field(
+        name="📦 Доступно",
+        value=f"```css\n[{can_buy} шт.]\n```",
+        inline=True,
+    )
     embed.add_field(
         name="📊 Прогресс до ключа",
         value=f"{make_progress_bar(points, KEY_COST)}  •  `{min(points, KEY_COST):.1f} / {KEY_COST:g}`",
@@ -277,7 +233,11 @@ def build_points_embed(user: discord.abc.User) -> discord.Embed:
     return embed
 
 
-def build_claim_channel_embed(user: discord.abc.User, remaining_points: float, keys_today: int) -> discord.Embed:
+def build_claim_channel_embed(
+    user: discord.abc.User,
+    remaining_points: float,
+    keys_today: int,
+) -> discord.Embed:
     embed = discord.Embed(
         title="✨ !CLAIM",
         description=f"**{user.display_name}**, ключ отправлен вам в **личные сообщения**.",
@@ -291,7 +251,12 @@ def build_claim_channel_embed(user: discord.abc.User, remaining_points: float, k
     return embed
 
 
-def build_key_dm_embed(user: discord.abc.User, key_code: str, remaining_points: float, keys_today: int) -> discord.Embed:
+def build_key_dm_embed(
+    user: discord.abc.User,
+    key_code: str,
+    remaining_points: float,
+    keys_today: int,
+) -> discord.Embed:
     embed = discord.Embed(
         title="🔑 ВЫДАЧА КЛЮЧА",
         description=f"**{user.display_name}**, ваш ключ готов.",
@@ -308,6 +273,7 @@ def classify_voice_state(member: discord.Member) -> Optional[str]:
     voice = member.voice
     if voice is None or voice.channel is None or member.bot:
         return None
+
     if voice.self_deaf or voice.deaf:
         return "deafened"
     if voice.self_mute or voice.mute:
@@ -328,7 +294,6 @@ class VoicePointsBot(commands.Bot):
 
     async def setup_hook(self) -> None:
         load_state()
-        diagnose_keys_file()
         self.voice_tick_loop.start()
 
     @tasks.loop(minutes=1)
@@ -337,6 +302,7 @@ class VoicePointsBot(commands.Bot):
             for vc in guild.voice_channels:
                 if guild.afk_channel and vc.id == guild.afk_channel.id:
                     continue
+
                 for member in vc.members:
                     state = classify_voice_state(member)
                     if state is None:
@@ -362,6 +328,12 @@ async def safe_delete_message(message: discord.Message, delay: float = 0.0) -> N
         pass
 
 
+def get_delete_after(channel: discord.abc.Messageable) -> Optional[float]:
+    if getattr(channel, "id", None) == DELETE_CHANNEL_ID:
+        return float(AUTO_DELETE_SECONDS)
+    return None
+
+
 @bot.event
 async def on_ready() -> None:
     print(f"Бот запущен: {bot.user} (ID: {bot.user.id})")
@@ -371,24 +343,22 @@ async def on_ready() -> None:
 async def on_message(message: discord.Message) -> None:
     if message.author.bot:
         return
-    if message.guild is None:
-        await bot.process_commands(message)
-        return
-    if COMMAND_CHANNEL_ID is not None and message.channel.id != COMMAND_CHANNEL_ID:
-        return
 
-    content = message.content.strip()
-    is_valid_command = False
-    if content.startswith("!"):
-        cmd_word = content[1:].split(maxsplit=1)[0].lower() if len(content) > 1 else ""
-        if cmd_word in ALLOWED_PREFIX_COMMANDS:
-            is_valid_command = True
+    # Удаляем сообщения только в указанном канале на сервере
+    if message.guild is not None and message.channel.id == DELETE_CHANNEL_ID:
+        content = message.content.strip()
+        is_valid_command = False
+        if content.startswith("!"):
+            cmd_word = content[1:].split(maxsplit=1)[0].lower() if len(content) > 1 else ""
+            if cmd_word in ALLOWED_PREFIX_COMMANDS:
+                is_valid_command = True
 
-    if is_valid_command:
-        asyncio.create_task(safe_delete_message(message, delay=AUTO_DELETE_SECONDS))
-        await bot.process_commands(message)
-    else:
-        await safe_delete_message(message, delay=0.0)
+        if is_valid_command:
+            asyncio.create_task(safe_delete_message(message, delay=AUTO_DELETE_SECONDS))
+        else:
+            await safe_delete_message(message, delay=0.0)
+
+    await bot.process_commands(message)
 
 
 @bot.event
@@ -397,23 +367,30 @@ async def on_command_error(ctx: commands.Context, error: commands.CommandError) 
         return
     print(f"[CMD ERROR] {ctx.command}: {error}")
     try:
-        await ctx.send(f"⚠️ {ctx.author.mention}, `{error}`", delete_after=AUTO_DELETE_SECONDS)
+        await ctx.send(
+            f"⚠️ {ctx.author.mention}, `{error}`",
+            delete_after=get_delete_after(ctx.channel),
+        )
     except Exception:
         pass
 
 
 @bot.command(name="points")
 async def points_cmd(ctx: commands.Context) -> None:
-    await ctx.send(embed=build_points_embed(ctx.author), delete_after=AUTO_DELETE_SECONDS)
+    await ctx.send(
+        embed=build_points_embed(ctx.author),
+        delete_after=get_delete_after(ctx.channel),
+    )
 
 
 @bot.command(name="claim")
 async def claim_cmd(ctx: commands.Context) -> None:
+    delete_after = get_delete_after(ctx.channel)
     info = get_user(ctx.author.id)
     if int(info["keys_today"]) >= DAILY_KEY_LIMIT:
         await ctx.send(
             f"❌ {ctx.author.mention}, дневной лимит исчерпан (`{DAILY_KEY_LIMIT} / {DAILY_KEY_LIMIT}`).",
-            delete_after=AUTO_DELETE_SECONDS,
+            delete_after=delete_after,
         )
         return
 
@@ -421,7 +398,7 @@ async def claim_cmd(ctx: commands.Context) -> None:
         need = KEY_COST - float(info["points"])
         await ctx.send(
             f"❌ {ctx.author.mention}, не хватает **{need:.2f}** поинтов (`{float(info['points']):.2f} / {KEY_COST:g}`).",
-            delete_after=AUTO_DELETE_SECONDS,
+            delete_after=delete_after,
         )
         return
 
@@ -430,21 +407,23 @@ async def claim_cmd(ctx: commands.Context) -> None:
     except discord.Forbidden:
         await ctx.send(
             f"⚠️ {ctx.author.mention}, откройте личные сообщения и повторите `!claim`.",
-            delete_after=AUTO_DELETE_SECONDS,
+            delete_after=delete_after,
         )
         return
 
     ok, msg, key_code, remaining_points, keys_today = claim_one_key(ctx.author.id)
     if not ok or key_code is None:
-        await ctx.send(f"❌ {ctx.author.mention}, {msg}", delete_after=AUTO_DELETE_SECONDS)
+        await ctx.send(f"❌ {ctx.author.mention}, {msg}", delete_after=delete_after)
         return
 
     try:
-        await dm_channel.send(embed=build_key_dm_embed(ctx.author, key_code, remaining_points, keys_today))
+        await dm_channel.send(
+            embed=build_key_dm_embed(ctx.author, key_code, remaining_points, keys_today)
+        )
         await send_webhook_log(ctx.author, remaining_points, keys_today)
         await ctx.send(
             embed=build_claim_channel_embed(ctx.author, remaining_points, keys_today),
-            delete_after=AUTO_DELETE_SECONDS,
+            delete_after=delete_after,
         )
     except discord.Forbidden:
         info["points"] = round(float(info["points"]) + KEY_COST, 4)
@@ -452,11 +431,11 @@ async def claim_cmd(ctx: commands.Context) -> None:
         save_state()
         await ctx.send(
             f"⚠️ {ctx.author.mention}, не удалось отправить в ЛС — откройте ЛС и попробуйте снова.",
-            delete_after=AUTO_DELETE_SECONDS,
+            delete_after=delete_after,
         )
 
 
 if __name__ == "__main__":
-    if not BOT_TOKEN or BOT_TOKEN.startswith("ВАШ_"):
-        raise RuntimeError("Укажите актуальный токен бота в переменной BOT_TOKEN перед запуском.")
+    if not BOT_TOKEN or BOT_TOKEN == "ВСТАВЬ_АКТУАЛЬНЫЙ_ТОКЕН_БОТА":
+        raise RuntimeError("Укажите актуальный токен бота в BOT_TOKEN или в переменной окружения.")
     bot.run(BOT_TOKEN)

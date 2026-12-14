@@ -12,7 +12,7 @@ from discord.ext import commands, tasks
 # ================= НАСТРОЙКИ =================
 # Берёт токен из переменной окружения (например, BOT_TOKEN в GitHub Secrets),
 # а при локальном запуске без переменной использует строку ниже
-BOT_TOKEN = os.getenv("MTU4MTYyNTgyMDE0MzY4OTkwMw.GBjrPj.QX2X6mRnuJcvWtD_3hKkoS8k4nkb3YMSmJEeEo") or "ВСТАВЬ_АКТУАЛЬНЫЙ_ТОКЕН_БОТА"
+BOT_TOKEN = os.getenv("MTU4MTYyNTgyMDE0MzY4OTkwMw.GrNpe6._djBMdXwQVBP1Sb_j7xy8EXslj2pr7wTu3s0oc") or "ВСТАВЬ_АКТУАЛЬНЫЙ_ТОКЕН_БОТА"
 
 # Опционально: полный URL вебхука (https://discord.com/api/webhooks/...) для отправки логов выдачи ключей
 WEBHOOK_URL: Optional[str] = None
